@@ -13,12 +13,11 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCRIPT_DIR = Path(__file__).resolve().parent
-PROJECT_ROOT = SCRIPT_DIR.parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_XML = PROJECT_ROOT / "build" / "cppcheck_output.xml"
 DEFAULT_HTML = PROJECT_ROOT / "build" / "misra_report.html"
 DEFAULT_JSON = PROJECT_ROOT / "build" / "report_summary.json"
-MISRA_ID = re.compile(r"^misra-c2012-(\\d+(?:\\.\\d+)*)$", re.IGNORECASE)
+MISRA_ID = re.compile(r"^misra-c2012-(\d+(?:\.\d+)*)$", re.IGNORECASE)
 
 
 def parse_cppcheck_output(xml_file: Path) -> list[dict[str, str]]:
@@ -99,7 +98,7 @@ def render_html(summary: dict) -> str:
                 f"<td>{html.escape(item['message'])}</td>"
                 "</tr>"
             )
-        table_body = "\\n".join(rows)
+        table_body = "\n".join(rows)
     else:
         table_body = (
             '<tr><td colspan="5" class="empty">'
@@ -111,7 +110,7 @@ def render_html(summary: dict) -> str:
     status_class = "warning" if total else "success"
     status_text = "Findings detected" if total else "No findings detected"
 
-    return f\'''<!doctype html>
+    return f"""<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -162,7 +161,7 @@ def render_html(summary: dict) -> str:
 </main>
 </body>
 </html>
-\'''
+"""
 
 
 def main() -> int:
@@ -180,7 +179,7 @@ def main() -> int:
         html_path.parent.mkdir(parents=True, exist_ok=True)
         json_path.parent.mkdir(parents=True, exist_ok=True)
         html_path.write_text(render_html(summary), encoding="utf-8")
-        json_path.write_text(json.dumps(summary, indent=2) + "\\n", encoding="utf-8")
+        json_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     except (OSError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
@@ -193,4 +192,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-\n
