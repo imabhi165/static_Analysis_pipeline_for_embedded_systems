@@ -1,4 +1,4 @@
-name: MISRA Compliance CI-CD
+name: MISRA C:2012 Static Analysis
 
 on:
   push:
@@ -7,108 +7,85 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: misra-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  misra-check:
-    name: Build + MISRA Analysis
+  build-and-analyze:
+    name: Build and MISRA analysis
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Install build tools & cppcheck
+      - name: Install build and analysis tools
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y cmake gcc cppcheck
+          sudo apt-get update
+          sudo apt-get install --yes cmake gcc cppcheck python3
 
-      - name: CMake Configure
+      - name: Show tool versions
         run: |
-          mkdir -p build
-          cd build
-          cmake ..
+          cmake --version
+          gcc --version
+          cppcheck --version
+          python3 --version
 
-      - name: CMake Build
-        run: cmake --build build --parallel $(nproc)
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 
-      - name: Run MISRA Analysis
-        run: |
-          mkdir -p reports
-          cppcheck --enable=all --inconclusive --suppress=missingIncludeSystem src/ 2> reports/misra_report.txt || true
-          echo "MISRA analysis completed"
+      - name: Build
+        id: build
+        run: cmake --build build --parallel
 
-      - name: Upload MISRA Report
+      # This sample deliberately includes MISRA violations. Keep the report
+      # even when the quality gate fails so reviewers can inspect the findings.
+      - name: Run MISRA C:2012 analysis
+        id: misra
+        if: ${{ always() && steps.build.outcome == 'success' }}
+        continue-on-error: true
+        run: cmake --build build --target misra_check
+
+      - name: Generate HTML report
+        id: report
+        if: ${{ always() && hashFiles('build/cppcheck_output.xml') != '' }}
+        run: python3 scripts/generate_report.py
+
+      - name: Upload analysis reports
+        if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: misra-report
-          path: reports/
+          name: misra-analysis-report
+          path: |
+            build/cppcheck_output.xml
+            build/misra_report.txt
+            build/misra_report.html
+            build/report_summary.json
           if-no-files-found: warn
+          retention-days: 14
 
-  send-email:
-    name: Send Email Notification
-    runs-on: ubuntu-latest
-    needs: misra-check
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-
-    steps:
-      - name: Download report
-        uses: actions/download-artifact@v4
-        with:
-          name: misra-report
-          path: ./reports
-
-      - name: Send email via EmailJS
+      - name: Enforce quality gate
+        if: ${{ always() }}
         env:
-          SERVICE_ID:  ${{ secrets.EMAILJS_SERVICE_ID }}
-          TEMPLATE_ID: ${{ secrets.EMAILJS_TEMPLATE_ID }}
-          USER_ID:     ${{ secrets.EMAILJS_USER_ID }}
-          PRIVATE_KEY: ${{ secrets.EMAILJS_PRIVATE_KEY }}
-          TO_EMAIL:    ${{ secrets.EMAILJS_RECIPIENT }}
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          MISRA_OUTCOME: ${{ steps.misra.outcome }}
+          REPORT_OUTCOME: ${{ steps.report.outcome }}
         run: |
-          # Count violations (subtract 1 for the header line cppcheck prints)
-          if [ -f reports/misra_report.txt ] && [ -s reports/misra_report.txt ]; then
-            VIOLATIONS=$(grep -c "\." reports/misra_report.txt || echo "0")
-          else
-            VIOLATIONS="0"
+          if [ "$BUILD_OUTCOME" != "success" ]; then
+            echo "::error::The CMake build failed."
+            exit 1
           fi
 
-          # Set status label
-          if [ "$VIOLATIONS" = "0" ]; then
-            STATUS="PASS - No MISRA Violations"
-          else
-            STATUS="FAIL - ${VIOLATIONS} Violations Found"
+          if [ "$MISRA_OUTCOME" != "success" ]; then
+            echo "::error::MISRA analysis failed or reported violations. Download the misra-analysis-report artifact for details."
+            exit 1
           fi
 
-          # Clean workflow URL (this actually works, unlike artifact URLs)
-          WORKFLOW_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-
-          curl -s -o /dev/null -w "%{http_code}" \
-            -X POST https://api.emailjs.com/api/v1.0/email/send \
-            -H 'Content-Type: application/json' \
-            -d "{
-              \"service_id\":  \"${SERVICE_ID}\",
-              \"template_id\": \"${TEMPLATE_ID}\",
-              \"user_id\":     \"${USER_ID}\",
-              \"accessToken\": \"${PRIVATE_KEY}\",
-              \"template_params\": {
-                \"to_email\":     \"${TO_EMAIL}\",
-                \"to_name\":      \"Project Manager\",
-                \"project_name\": \"Simple Webserver\",
-                \"status\":       \"${STATUS}\",
-                \"repo\":         \"${{ github.repository }}\",
-                \"commit\":       \"${{ github.sha }}\",
-                \"branch\":       \"${{ github.ref_name }}\",
-                \"run_num\":      \"${{ github.run_number }}\",
-                \"actor\":        \"${{ github.actor }}\",
-                \"time\":         \"$(date '+%Y-%m-%d %H:%M:%S UTC')\",
-                \"violations\":   \"${VIOLATIONS}\",
-                \"workflow_link\": \"${WORKFLOW_URL}\"
-              }
-            }" | tee /tmp/emailjs_status.txt
-
-          STATUS_CODE=$(cat /tmp/emailjs_status.txt)
-          if [ "$STATUS_CODE" = "200" ]; then
-            echo "Email sent successfully to ${TO_EMAIL}"
-          else
-            echo "EmailJS returned HTTP ${STATUS_CODE} — check service/template/user IDs in secrets"
+          if [ "$REPORT_OUTCOME" != "success" ]; then
+            echo "::error::HTML report generation failed."
             exit 1
           fi
