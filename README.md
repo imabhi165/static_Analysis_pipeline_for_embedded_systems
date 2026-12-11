@@ -1,423 +1,144 @@
+# MISRA C:2012 Static-Analysis Pipeline Demo
 
----
+A small C HTTP server used to demonstrate how **cppcheck**, its MISRA C:2012 addon, CMake, Python, and GitHub Actions can be combined into a repeatable static-analysis workflow.
 
-# A Industry-Grade Static Analysis Pipeline for Embedded Systems - MISRA C:2012 Static Analysis Demo
+This is an educational project. The source intentionally includes examples of coding-rule violations so the analyzer has findings to report. It is **not** a certified MISRA compliance tool, a safety case, or evidence that the sample server is suitable for production or safety-critical use.
 
-<div align="center">
+## What the pipeline does
 
-**A minimal HTTP/1.1 webserver in C | Embedded Safety-Critical Code Compliance Demo**
+1. Configures and builds the C project with CMake.
+2. Runs cppcheck with the MISRA C:2012 addon against the source directory.
+3. Writes the analyzer's XML output and a readable MISRA summary.
+4. Generates an HTML report from the XML.
+5. Uploads the reports as a GitHub Actions artifact.
+6. Fails the quality gate when MISRA findings are present or a pipeline stage fails.
 
-[![MISRA Check](https://github.com/abhi-avench/Simple_webserver_in_C/actions/workflows/misra_ci.yml/badge.svg)](https://github.com/abhi-avench/Simple_webserver_in_C/actions/workflows/misra_ci.yml)
-[![cppcheck](https://img.shields.io/badge/static%20analysis-cppcheck-blue)](https://cppcheck.sourceforge.io/)
-[![MISRA](https://img.shields.io/badge/standard-MISRA%20C%3A2012-red)](https://www.misra.org.uk/)
+The sample deliberately contains MISRA findings, so a red quality-gate result is expected until those examples are corrected or explicitly excluded for a documented reason.
 
-</div>
+## Workflow
 
----
-
-## What is This Project?
-
-This is an **educational demonstration** of **static code analysis** using **cppcheck** for **MISRA C:2012 compliance** in embedded/safety-critical systems.
-
-The project contains a functional HTTP web server written in C with **intentional MISRA violations** - perfect for:
-
-- Learning how static analyzers detect violations
-- Practicing MISRA rule enforcement
-- Building CI/CD pipelines for compliance checking
-- Understanding embedded software quality gates
-
----
-
-## Why Static Analysis for Embedded Industry?
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│  EMBEDDED / SAFETY-CRITICAL SYSTEMS REQUIREMENTS           │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  ✓ Zero undefined behavior                                 │
-│  ✓ No memory leaks                                          │
-│  ✓ Deterministic execution                                 │
-│  ✓ Compiler-independent code                               │
-│  ✓ MISRA C:2012 compliance                                 │
-│                                                             │
-│  🔍 STATIC ANALYSIS (cppcheck) FINDS:                      │
-│  • Dead code & unreachable paths                           │
-│  • Buffer overflows                                         │
-│  • Null pointer dereferences                                │
-│  • MISRA rule violations                                    │
-│  • Implementation-defined behavior                          │
-│                                                             │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    A[Push, pull request, or manual run] --> B[Configure with CMake]
+    B --> C[Compile C application]
+    C --> D[cppcheck + MISRA C:2012 addon]
+    D --> E[Write XML and text reports]
+    E --> F[Generate HTML report]
+    F --> G[Upload report artifact]
+    G --> H{Any MISRA findings or stage failure?}
+    H -->|Yes| I[Fail quality gate]
+    H -->|No| J[Pass quality gate]
 ```
 
----
+## Repository layout
 
-## 📦 Project Structure
-
-```
-simple_webserver/
-│
-├── 📁 src/                    # Source code for analysis
-│   ├── main.c                 # Entry point (has MISRA violations)
-│   ├── http_server.c          # Socket server (has violations)
-│   ├── http_parser.c          # HTTP parser (has violations)
-│   ├── router.c               # URL router (has violations)
-│   └── logger.c               # Logger (has violations)
-│
-├── 📁 include/                # Header files
-│
-├── 📁 reports/                # cppcheck analysis reports
-│   ├── misra_report.xml       # XML format for CI/CD
-│   └── misra_report.html      # Human-readable HTML
-│
-├── 📁 .github/workflows/      # CI/CD automation
-│   └── misra_ci.yml           # GitHub Actions pipeline
-│
-├── 📄 CMakeLists.txt          # Build configuration
-└── 📄 cppcheck_output.xml     # Static analysis results
+```text
+.
+├── .github/workflows/misra_ci.yml
+├── include/                  # Public headers
+├── src/                      # Sample C HTTP server
+├── scripts/
+│   ├── run_misra_check.py     # Runs cppcheck and enforces the MISRA gate
+│   ├── generate_report.py     # Builds the HTML report from cppcheck XML
+│   └── local_test.sh          # Local build and analysis helper
+├── CMakeLists.txt
+└── README.md
 ```
 
----
+Additional email-report experiments and command references are retained in the repository, but email delivery is not required for the CI quality gate.
 
-## 🔧 Quick Start
+## Prerequisites
 
-### Prerequisites
+- CMake 3.16 or newer
+- GCC or Clang
+- cppcheck with the MISRA addon available
+- Python 3
+
+On Ubuntu/Debian:
 
 ```bash
-# Install cppcheck (static analysis tool)
-sudo apt install cppcheck    # Ubuntu/Debian
-brew install cppcheck         # macOS
-winget install cppcheck       # Windows
-
-# Install build tools
-sudo apt install cmake gcc    # Ubuntu/Debian
+sudo apt-get update
+sudo apt-get install --yes build-essential cmake cppcheck python3
 ```
 
-### Build & Run
+Check that the analyzer is installed:
 
 ```bash
-# Configure and build
-cmake -S . -B build
-cmake --build build
-
-# Run the webserver
-./build/tiny_webserver
-
-# Test in browser: http://localhost:8080
+cppcheck --version
+cppcheck --addon=misra --help
 ```
 
----
+The MISRA addon is distributed with cppcheck packages in many distributions. If your package separates addon files, install the matching cppcheck addon package and ensure cppcheck can locate `misra.py` and its rule-text data.
 
-## Static Analysis with cppcheck
+## Run locally
 
-### Run MISRA Analysis Locally
+Configure and build:
 
 ```bash
-# Basic MISRA check
-cppcheck --enable=all --addon=misra src/
-
-# Generate XML report (for CI/CD)
-cppcheck --enable=all --addon=misra \
-         --xml --xml-version=2 \
-         src/ 2> misra_report.xml
-
-# Generate HTML report
-cppcheck --enable=all --addon=misra \
-         --output-file=misra_report.txt \
-         src/
-
-# Run via CMake (if configured)
-cd build && make misra_check
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+cmake --build build --parallel
 ```
 
-### cppcheck Command Line Options Explained
-
-| Option                            | Purpose                                                   |
-| --------------------------------- | --------------------------------------------------------- |
-| `--enable=all`                    | Enable all checks (style, performance, portability, etc.) |
-| `--addon=misra`                   | Load MISRA C:2012 ruleset                                 |
-| `--std=c99`                       | Set C standard (important for MISRA)                      |
-| `--suppress=missingIncludeSystem` | Ignore system header warnings                             |
-| `--xml --xml-version=2`           | Machine-readable output for CI/CD                         |
-| `--output-file=<file>`            | Save report to file                                       |
-| `--inconclusive`                  | Show uncertain/warnings                                   |
-| `-I <dir>`                        | Add include directory                                     |
-
----
-
-## MISRA C:2012 Violations (Intentional)
-
-| Rule      | Severity | File            | Description              | Embedded Impact                         |
-| --------- | -------- | --------------- | ------------------------ | --------------------------------------- |
-| **21.5**  | Warning  | `main.c`        | Use of `signal()`        | Undefined behavior in real-time systems |
-| **21.8**  | Warning  | `main.c`        | Use of `exit()`          | No graceful shutdown in safety systems  |
-| **21.6**  | Style    | `http_server.c` | `printf` usage           | No heap/stdio in bare-metal             |
-| **11.8**  | Style    | `http_server.c` | `const` cast discarding  | Memory corruption risk                  |
-| **15.5**  | Style    | `http_parser.c` | Multiple return points   | Poor testability, complex control flow  |
-| **16.4**  | Warning  | `http_parser.c` | Switch missing `default` | Unhandled cases cause bugs              |
-| **14.3**  | Style    | `http_parser.c` | Always-true condition    | Dead code, confusion                    |
-| **18.4**  | Warning  | `http_parser.c` | Pointer arithmetic       | Platform-dependent behavior             |
-| **13.5**  | Warning  | `router.c`      | Side effects in `&&`     | Order-of-evaluation issues              |
-| **7.4**   | Style    | `logger.c`      | Non-const string literal | Memory corruption                       |
-| **21.10** | Warning  | `logger.c`      | `<time.h>` usage         | Non-deterministic in embedded           |
-
-### Severity Levels Explained
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│  ERROR    → Must fix (crash, undefined behavior)           │
-│  WARNING  → Should fix (potential bug, MISRA violation)    │
-│  STYLE    → Consider fixing (code clarity, maintainability)│
-│  PORTABILITY → Fix for cross-platform compatibility        │
-│  PERFORMANCE → Optimization opportunity                    │
-└─────────────────────────────────────────────────────────────┘
-```
-
----
-
-## CI/CD Pipeline (GitHub Actions)
-
-### What the Pipeline Does
-
-```yaml
-Workflow: MISRA Compliance CI
-├── Trigger: push/pull_request to main/develop
-│
-├── Job 1: Build + Static Analysis
-│   ├── 📥 Checkout code
-│   ├── 📦 Install cppcheck, cmake, gcc
-│   ├── 🔨 Build project
-│   ├── 🔍 Run cppcheck MISRA analysis
-│   ├── 📄 Generate HTML report
-│   └── 📤 Upload report as artifact
-│
-└── Job 2: Email Notification (optional)
-    ├── 📥 Download report
-    ├── 📊 Parse violations
-    └── 📧 Send email via EmailJS
-```
-
-### View Reports in GitHub Actions
-
-1. Go to **Actions** tab
-2. Click on workflow run
-3. Scroll to **Artifacts** section
-4. Download `misra-report-*.zip`
-5. Extract and open `misra_report.html`
-
----
-
-## Email Notifications via EmailJS
-
-When violations are found, an automated email is sent with:
-
-- Total violation count
-- Severity breakdown (Error/Warning/Style)
-- Top violations table
-- Link to download full report
-- Link to GitHub Actions run
-
-### Setup Email Notifications
-
-Add these secrets in **GitHub Settings → Secrets → Actions**:
-
-| Secret                | Description                            |
-| --------------------- | -------------------------------------- |
-| `EMAILJS_SERVICE_ID`  | Your EmailJS service ID                |
-| `EMAILJS_TEMPLATE_ID` | Your email template ID                 |
-| `EMAILJS_USER_ID`     | Your EmailJS public key                |
-| `EMAILJS_PRIVATE_KEY` | Your EmailJS private key (strict mode) |
-| `EMAILJS_RECIPIENT`   | Email address to receive reports       |
-
----
-
-## cppcheck Integration Examples
-
-### Example 1: Basic MISRA Check
+Run the MISRA analysis:
 
 ```bash
-$ cppcheck --enable=all --addon=misra src/main.c
-$ rm -rf build && mkdir build && cd build && cmake .. && make
-
-Checking src/main.c ...
-src/main.c:12: warning: Misra rule 21.5 - The function 'signal' shall not be used
-src/main.c:47: warning: Misra rule 21.8 - The function 'exit' shall not be used
+cmake --build build --target misra_check
 ```
 
-### Example 2: Suppressing Warnings
+The target writes:
+
+| File | Contents |
+|---|---|
+| `build/cppcheck_output.xml` | Full cppcheck XML output |
+| `build/misra_report.txt` | Readable summary of MISRA findings |
+
+The target returns a non-zero exit status when MISRA findings are detected. This is intentional for the demonstration source.
+
+Generate the HTML report:
 
 ```bash
-# Suppress specific rule for a line
-cppcheck --suppress=misra:21.5 src/main.c
-
-# Suppress via inline comment in code
-// cppcheck-suppress misra-c2012-21.5
-(void)signal(SIGINT, sig_handler);
+python3 scripts/generate_report.py
 ```
 
-### Example 3: Custom MISRA Configuration
+The HTML report and JSON summary are written to `build/misra_report.html` and `build/report_summary.json`.
 
-Create `misra_addon.json`:
-
-```json
-{
-  "script": "misra.py",
-  "args": [
-    "--rule-texts=misra_rules.txt",
-    "--rule-file=",
-    "--certainty=1,2,3"
-  ]
-}
-```
-
-Run with custom config:
+Alternatively, run the local helper:
 
 ```bash
-cppcheck --addon=misra_addon.json src/
+bash scripts/local_test.sh
 ```
 
----
+The helper preserves the reports and returns the MISRA quality-gate status.
 
-## Static Analysis in CI/CD Pipeline
+## GitHub Actions
 
-### Adding cppcheck to Your Workflow
+The workflow runs on:
 
-```yaml
-- name: Run MISRA Analysis
-  run: |
-    cppcheck --enable=all \
-             --addon=misra \
-             --xml --xml-version=2 \
-             src/ 2> misra_report.xml
+- Pushes to `main` and `develop`
+- Pull requests targeting `main`
+- Manual dispatch
 
-    # Fail build if violations found (optional)
-    if grep -q "<error" misra_report.xml; then
-      echo "MISRA violations found!"
-      exit 1
-    fi
-```
+It installs the build and analysis tools, builds the project, runs the same CMake `misra_check` target used locally, generates the HTML report, and uploads the reports as the `misra-analysis-report` artifact.
 
-### Quality Gates
+The analysis step is allowed to complete far enough to upload its reports even when findings are present. A final quality-gate step then marks the workflow as failed. This keeps the CI result honest without losing diagnostic output.
 
-```bash
-# Count violations
-VIOLATIONS=$(grep -c "<error" misra_report.xml)
+## How findings are classified
 
-# Set threshold (e.g., fail if > 0 violations)
-if [ $VIOLATIONS -gt 0 ]; then
-    echo "Quality gate failed: $VIOLATIONS violations"
-    exit 1
-fi
-```
+The analysis helper identifies MISRA findings by their cppcheck diagnostic IDs (for example, IDs containing `misra-c2012`). It reports the file, line, severity, rule ID, and message for each finding. General cppcheck diagnostics remain available in the XML report.
 
----
+A clean run means that this configured analyzer invocation did not report MISRA findings. It does **not** prove full MISRA compliance: tool coverage, configuration, compiler behavior, deviations, project-specific rules, and independent review still matter.
 
-## Learning Outcomes
+## Scope and limitations
 
-After completing this project, you will understand:
+- The sample intentionally includes unsafe code patterns to demonstrate detection. Do not execute the intentionally unsafe demonstration functions.
+- The webserver uses POSIX APIs and is a host-side example, not portable embedded firmware.
+- cppcheck is one static-analysis tool; it does not replace compiler diagnostics, testing, code review, requirements traceability, or a qualified compliance process.
+- The repository's CMake build uses C99. A real embedded project should use its actual compiler, target options, headers, and configuration.
+- MISRA rule interpretation and permitted deviations must be reviewed against the applicable MISRA publication and project policy.
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  STATIC ANALYSIS CONCEPTS                                   │
-│  ✓ How to run cppcheck with MISRA rules                    │
-│  ✓ Understanding violation severity levels                  │
-│  ✓ Suppressing false positives                             │
-│  ✓ Integrating static analysis into CI/CD                  │
-│                                                             │
-│  MISRA C:2012 RULES                                         │
-│  ✓ Which rules are critical for embedded                   │
-│  ✓ Why these rules exist in safety standards               │
-│  ✓ How to fix common violations                            │
-│                                                             │
-│  CI/CD FOR EMBEDDED                                         │
-│  ✓ Automated compliance checking                           │
-│  ✓ Report generation in multiple formats                   │
-│  ✓ Email notifications for violations                      │
-│                                                             │
-└─────────────────────────────────────────────────────────────┘
-```
+## Next improvements
 
----
-
-## Tools Used
-
-| Tool               | Purpose                         | Industry Standard       |
-| ------------------ | ------------------------------- | ----------------------- |
-| **cppcheck**       | Static analysis, MISRA checking | ✅ ISO 26262, IEC 61508 |
-| **CMake**          | Build system                    | Cross-platform builds   |
-| **GitHub Actions** | CI/CD automation                | DevOps compliance       |
-| **EmailJS**        | Notifications                   | Automated reporting     |
-| **GCC**            | Compiler                        | Embedded target         |
-
----
-
-## 📚 Resources
-
-- [cppcheck Manual](https://cppcheck.sourceforge.io/manual.pdf)
-- [MISRA C:2012 Guidelines](https://www.misra.org.uk/)
-- [cppcheck MISRA Addon](https://sourceforge.net/projects/cppcheck/files/Articles/MISRA.pdf)
-- [GitHub Actions Documentation](https://docs.github.com/en/actions)
-
----
-
-## 🔄 Common cppcheck Commands Reference
-
-```bash
-# Basic usage
-cppcheck src/
-
-# Enable all checks
-cppcheck --enable=all src/
-
-# MISRA compliance
-cppcheck --addon=misra src/
-
-# Save report
-cppcheck src/ 2> report.txt
-
-# HTML report (using cppcheck-htmlreport)
-cppcheck --xml --xml-version=2 src/ 2> report.xml
-cppcheck-htmlreport --file=report.xml --report-dir=html_report
-
-# Check specific files
-cppcheck src/main.c src/http_server.c
-
-# Exclude directories
-cppcheck -isrc/test src/
-
-# Show progress
-cppcheck --progress src/
-
-# Platform specific (embedded)
-cppcheck --platform=arm32-wince src/
-```
-
----
-
-## License
-
-This project is for **educational purposes** - demonstrating static analysis techniques for embedded safety-critical software development.
-
----
-
-##  Contributing
-
-Found a new MISRA violation? Want to add more static analysis checks? Feel free to:
-
-1. Fork the repository
-2. Add your violations or fixes
-3. Run cppcheck to verify
-4. Submit a pull request
-
----
-
-<div align="center">
-
-**Built for learning embedded static analysis | MISRA C:2012 | cppcheck | GitHub Actions**
-
-[⬆ Back to Top](#-simple_webserver---misra-c2012-static-analysis-demo)
-
-</div>
-
----
+- Add a known-clean sample target and tests for the report parser.
+- Pin and record the cppcheck version used in CI.
+- Add a project-specific MISRA deviation/suppression review process.
+- Run the analysis with the actual target compiler configuration for a real embedded codebase.
